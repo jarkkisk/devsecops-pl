@@ -1,0 +1,6 @@
+# Exclude everything from the build context by default, including Git and IDE files.
+**
+# Allow only the demo and Docker build configuration.
+!app.py
+!Dockerfile
+!.dockerignore
