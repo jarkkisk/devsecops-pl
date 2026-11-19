@@ -1,6 +1,11 @@
 # Exclude everything from the build context by default, including Git and IDE files.
 **
-# Allow only the demo and Docker build configuration.
-!app.py
+# Allow the Flask application, dependencies, and Docker build configuration.
+!requirements.txt
+!src/
+!src/**
 !Dockerfile
 !.dockerignore
+# Do not include locally generated Python bytecode from the source directory.
+**/__pycache__/
+**/*.pyc

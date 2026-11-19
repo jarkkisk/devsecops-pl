@@ -1,5 +1,5 @@
-# Use a small image with Python already installed; the demo needs no extra packages.
-FROM python:3.13-slim
+# Match the Python version used by the unit-test job.
+FROM python:3.11-slim
 LABEL authors="thorv"
 
 # Avoid bytecode files and send Python output directly to container logs.
@@ -7,9 +7,14 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
 WORKDIR /app
-# Copy only the demo and assign ownership to the user that will run it.
-COPY --chown=10001:10001 app.py .
+# Install dependencies first so source changes can reuse this Docker layer.
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
 
-# Run without root privileges. The demo prints a message and then exits.
+# Copy the Flask application and run it without root privileges.
+COPY --chown=10001:10001 src/ ./src/
 USER 10001:10001
-CMD ["python", "app.py"]
+
+# Gunicorn serves HTTP on this port, independently of Flask's development settings.
+EXPOSE 8080
+CMD ["gunicorn", "--bind", "0.0.0.0:8080", "--worker-tmp-dir", "/tmp", "src.app:app"]
