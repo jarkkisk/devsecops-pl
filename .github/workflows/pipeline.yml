@@ -52,6 +52,27 @@ jobs:
         run: |
           pytest
 
+  # Job 2: Source code vulnerability scanning with Semgrep
+  semgrep:
+    # Run the job on a GitHub-hosted Ubuntu virtual machine
+    runs-on: ubuntu-latest
+
+    # Run the steps inside the official Semgrep Docker image,
+    # so Semgrep is already installed and no pip install is needed
+    container:
+      image: semgrep/semgrep
+
+    steps:
+      # Fetch the repository code to the runner so Semgrep has files to scan.
+      # Each job gets a fresh machine, so this is needed in every job.
+      - uses: actions/checkout@v4
+
+      - name: Run Semgrep scan
+        # "semgrep scan"      starts the scan
+        # "--config auto"     picks rules automatically based on the languages in the repo
+        # "--error"           makes the job fail (red X) if any findings are detected
+        run: semgrep scan --config auto --error
+
 
 # 1    CI pipeline, GitHub repository, automated testing  GitHub Actions
 # 2    Source code vulnerability scanning                 Semgrep
