@@ -38,7 +38,8 @@ jobs:
 
     steps:
       # clone repository to the ubuntu vm
-      - uses: actions/checkout@v4
+      #- uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
       - uses: actions/setup-python@v5
         with:
@@ -65,7 +66,8 @@ jobs:
     steps:
       # Fetch the repository code to the runner so Semgrep has files to scan.
       # Each job gets a fresh machine, so this is needed in every job.
-      - uses: actions/checkout@v4
+      #- uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
       - name: Run Semgrep scan
         # "semgrep scan"      starts the scan
