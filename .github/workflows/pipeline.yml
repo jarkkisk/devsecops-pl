@@ -51,14 +51,17 @@ jobs:
     needs: [unit-test, semgrep]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      #- uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
       - name: Build Docker image
         # Refresh the base image before building.
         run: docker build --pull --tag "$IMAGE_TAG" .
 
       - name: Scan Docker image with Trivy
-        uses: aquasecurity/trivy-action@v0.36.0
+        #uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@edf9f5c13d27ba1f6b1bc747f2f41a383dc56dc9
+
         with:
           scan-type: image
           image-ref: ${{ env.IMAGE_TAG }}
