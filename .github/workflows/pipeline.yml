@@ -1,41 +1,23 @@
 name: CI
 
-# Controls when the workflow will run
+# Preserve the existing push, pull request, and manual triggers.
 on:
-  # Triggers the workflow on push or pull request events but only for the "main" branch
   push:
     branches: [ "main" ]
   pull_request:
     branches: [ "main" ]
-
-  # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
 
+permissions:
+  contents: read
 
-# A workflow run is made up of one or more jobs that can run sequentially or in parallel
+# All container steps use the image built from this commit.
+env:
+  IMAGE_TAG: devsecops-demo:${{ github.sha }}
+
 jobs:
-#  # This workflow contains a single job called "build"
-#  build:
-#    # The type of runner that the job will run on
-#    runs-on: ubuntu-latest
-#
-#    # Steps represent a sequence of tasks that will be executed as part of the job
-#    steps:
-#      # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
-#      - uses: actions/checkout@v4
-#
-#      # Runs a single command using the runners shell
-#      - name: Run a one-line script
-#        run: echo Hello, world!
-#
-#      # Runs a set of commands using the runners shell
-#      - name: Run a multi-line script
-#        run: |
-#          echo Add other actions to build,
-#          echo test, and deploy your project.
   unit-test:
     runs-on: ubuntu-latest
-
     steps:
       # clone repository to the ubuntu vm
       #- uses: actions/checkout@v4
@@ -45,25 +27,16 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.11"
-
       - name: Install dependencies
-        run: |
-          pip install -r requirements.txt
-
+        run: pip install -r requirements.txt
       - name: Run tests
-        run: |
-          pytest
+        run: pytest
 
-  # Job 2: Source code vulnerability scanning with Semgrep
+  # Scan source code independently of container vulnerabilities.
   semgrep:
-    # Run the job on a GitHub-hosted Ubuntu virtual machine
     runs-on: ubuntu-latest
-
-    # Run the steps inside the official Semgrep Docker image,
-    # so Semgrep is already installed and no pip install is needed
     container:
       image: semgrep/semgrep
-
     steps:
       # Fetch the repository code to the runner so Semgrep has files to scan.
       # Each job gets a fresh machine, so this is needed in every job.
@@ -71,14 +44,64 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
 
       - name: Run Semgrep scan
-        # "semgrep scan"      starts the scan
-        # "--config auto"     picks rules automatically based on the languages in the repo
-        # "--error"           makes the job fail (red X) if any findings are detected
+        # Findings fail this job and block the Docker job.
         run: semgrep scan --config auto --error
 
+  build:
+    needs: [unit-test, semgrep]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
 
-# 1    CI pipeline, GitHub repository, automated testing  GitHub Actions
-# 2    Source code vulnerability scanning                 Semgrep
-# 3    Secrets and dependency scanning                    Gitleaks, Trivy
-# 4    Docker build, image security, deployment           Docker, Trivy
-# 5    Security gates, reporting, pipeline integration    GitHub Actions, SARIF/artifacts
+      - name: Build Docker image
+        # Refresh the base image before building.
+        run: docker build --pull --tag "$IMAGE_TAG" .
+
+      - name: Scan Docker image with Trivy
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: ${{ env.IMAGE_TAG }}
+          format: table
+          # HIGH or CRITICAL findings prevent deployment verification.
+          exit-code: '1'
+          severity: HIGH,CRITICAL
+          scanners: vuln,secret
+
+      # Deploy temporarily on the CI runner, not to an external host.
+      - name: Deploy container
+        run: |
+          # Gunicorn needs writable temporary storage despite the read-only filesystem.
+          docker run -d --name devsecops-demo \
+            --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+            --cap-drop=ALL --security-opt=no-new-privileges \
+            -p 127.0.0.1:8080:8080 "$IMAGE_TAG"
+
+      - name: Verify deployment health
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Retry startup, requiring HTTP success and the expected health response.
+          for i in $(seq 1 10); do
+            if curl --fail --silent --show-error --max-time 2 http://127.0.0.1:8080/health \
+              | python3 -c 'import json, sys; sys.exit(0 if json.load(sys.stdin).get("status") == "ok" else 1)'; then
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
+
+      - name: Show container logs on failure
+        if: failure()
+        run: |
+          if docker container inspect devsecops-demo > /dev/null 2>&1; then
+            docker logs devsecops-demo
+          fi
+
+      - name: Clean up container
+        if: always()
+        run: |
+          # Earlier steps may fail before a container is created.
+          if docker container inspect devsecops-demo > /dev/null 2>&1; then
+            docker rm -f devsecops-demo
+          fi
