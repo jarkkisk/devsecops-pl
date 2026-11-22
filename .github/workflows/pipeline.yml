@@ -47,8 +47,27 @@ jobs:
         # Findings fail this job and block the Docker job.
         run: semgrep scan --config auto --error
 
+  # 3 Dependency scanning / Scan project dependencies (e.g., requirements.txt) for known vulnerabilities.
+  trivy-fs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Run Trivy filesystem vulnerability scan
+        uses: aquasecurity/trivy-action@edf9f5c13d27ba1f6b1bc747f2f41a383dc56dc9 # v0.36.0
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          format: 'table'
+          # Fail the job if HIGH or CRITICAL vulnerabilities with available fixes are found.
+          exit-code: '1'
+          ignore-unfixed: true
+          severity: 'HIGH,CRITICAL'
+          scanners: 'vuln'
+
   build:
-    needs: [unit-test, semgrep]
+    needs: [unit-test, semgrep, trivy-fs]
     runs-on: ubuntu-latest
     steps:
       #- uses: actions/checkout@v4
