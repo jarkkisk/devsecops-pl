@@ -10,6 +10,8 @@ on:
 
 permissions:
   contents: read
+  pull-requests: write
+  security-events: write
 
 # All container steps use the image built from this commit.
 env:
@@ -46,6 +48,19 @@ jobs:
       - name: Run Semgrep scan
         # Findings fail this job and block the Docker job.
         run: semgrep scan --config auto --error
+
+  # 3 Secret scanning - gitleaks / Scan git history and source files for hardcoded secrets.
+  gitleaks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # Gitleaks requires full history to scan all commits.
+          fetch-depth: 0
+
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   build:
     needs: [unit-test, semgrep]
