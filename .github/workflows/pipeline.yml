@@ -49,6 +49,7 @@ jobs:
         # Findings fail this job and block the Docker job.
         run: semgrep scan --config auto --error
 
+
   # 3 Secret scanning - gitleaks / Scan git history and source files for hardcoded secrets.
   gitleaks:
     runs-on: ubuntu-latest
@@ -62,8 +63,27 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  # 3 Dependency scanning / Scan project dependencies (e.g., requirements.txt) for known vulnerabilities.
+  trivy-fs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Run Trivy filesystem vulnerability scan
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          format: 'table'
+          # Fail the job if HIGH or CRITICAL vulnerabilities with available fixes are found.
+          exit-code: '1'
+          ignore-unfixed: true
+          severity: 'HIGH,CRITICAL'
+          scanners: 'vuln'
+
   build:
-    needs: [unit-test, semgrep]
+    needs: [unit-test, semgrep, gitleaks, trivy-fs]
     runs-on: ubuntu-latest
     steps:
       #- uses: actions/checkout@v4
@@ -75,7 +95,7 @@ jobs:
 
       - name: Scan Docker image with Trivy
         #uses: aquasecurity/trivy-action@v0.36.0
-        uses: aquasecurity/trivy-action@edf9f5c13d27ba1f6b1bc747f2f41a383dc56dc9
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
 
         with:
           scan-type: image
