@@ -143,3 +143,54 @@ jobs:
           if docker container inspect devsecops-demo > /dev/null 2>&1; then
             docker rm -f devsecops-demo
           fi
+
+  # 5 Security gate / Combine the results of all test and scanning jobs into one pass/fail decision.
+  quality-gate:
+    needs: [unit-test, semgrep, gitleaks, trivy-fs, build]
+    # Run even if a needed job failed, so the gate can report what went wrong.
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check results of all required jobs
+        shell: bash
+        # Pass job results through environment variables instead of inserting them directly into the script.
+        env:
+          UNIT_TEST_RESULT: ${{ needs.unit-test.result }}
+          SEMGREP_RESULT: ${{ needs.semgrep.result }}
+          GITLEAKS_RESULT: ${{ needs.gitleaks.result }}
+          TRIVY_FS_RESULT: ${{ needs.trivy-fs.result }}
+          BUILD_RESULT: ${{ needs.build.result }}
+        run: |
+          failed=0
+
+          # Print one line per job and remember if any job did not succeed.
+          check() {
+            if [ "$2" = "success" ]; then
+              echo "PASS  $1: $2"
+            else
+              echo "FAIL  $1: $2"
+              failed=1
+            fi
+          }
+
+          check unit-test "$UNIT_TEST_RESULT"
+          check semgrep "$SEMGREP_RESULT"
+          check gitleaks "$GITLEAKS_RESULT"
+          check trivy-fs "$TRIVY_FS_RESULT"
+          check build "$BUILD_RESULT"
+
+          if [ "$failed" -ne 0 ]; then
+            echo "::error::Quality gate failed: at least one required job did not succeed. See the FAIL lines above."
+            exit 1
+          fi
+          echo "Quality gate passed: all required jobs succeeded."
+
+  # 5 Deployment gate / Runs only if the quality gate passed.
+  # Placeholder: the deployment steps currently live in the build job.
+  # Move them here when agreed with the Docker/deployment owner.
+  deploy:
+    needs: quality-gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy placeholder
+        run: echo "Quality gate passed. Placeholder - the real deployment will be added later."
