@@ -194,3 +194,50 @@ jobs:
     steps:
       - name: Deploy placeholder
         run: echo "Quality gate passed. Placeholder - the real deployment will be added later."
+
+  # 5 Reporting / Save the Semgrep results as a SARIF report artifact.
+  # Report only: this job never fails because of findings. The semgrep job does the blocking.
+  semgrep-report:
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Run Semgrep and write SARIF report
+        # No --error flag, so findings are written to the report without failing the job.
+        run: semgrep scan --config auto --sarif --output semgrep.sarif
+
+      - name: Upload Semgrep report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: semgrep-report
+          path: semgrep.sarif
+          if-no-files-found: error
+
+  # 5 Reporting / Save the Trivy dependency scan results as a SARIF report artifact.
+  # Report only: this job never fails because of findings. The trivy-fs job does the blocking.
+  trivy-fs-report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Run Trivy and write SARIF report
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          format: 'sarif'
+          output: 'trivy-fs.sarif'
+          scanners: 'vuln'
+          # Report all findings without failing the job.
+          exit-code: '0'
+
+      - name: Upload Trivy report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trivy-fs-report
+          path: trivy-fs.sarif
+          if-no-files-found: error
