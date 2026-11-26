@@ -162,13 +162,17 @@ jobs:
           BUILD_RESULT: ${{ needs.build.result }}
         run: |
           failed=0
+          rows=""
 
-          # Print one line per job and remember if any job did not succeed.
+          # Print one line per job, collect a table row for the summary
+          # and remember if any job did not succeed.
           check() {
             if [ "$2" = "success" ]; then
               echo "PASS  $1: $2"
+              rows+="| $1 | ✅ $2 |"$'\n'
             else
               echo "FAIL  $1: $2"
+              rows+="| $1 | ❌ $2 |"$'\n'
               failed=1
             fi
           }
@@ -178,6 +182,20 @@ jobs:
           check gitleaks "$GITLEAKS_RESULT"
           check trivy-fs "$TRIVY_FS_RESULT"
           check build "$BUILD_RESULT"
+
+          # Write a results table to the Summary page of the workflow run.
+          if [ "$failed" -ne 0 ]; then
+            status="FAILED ❌"
+          else
+            status="PASSED ✅"
+          fi
+          {
+            echo "## Quality gate: $status"
+            echo ""
+            echo "| Job | Result |"
+            echo "|-----|--------|"
+            printf '%s' "$rows"
+          } >> "$GITHUB_STEP_SUMMARY"
 
           if [ "$failed" -ne 0 ]; then
             echo "::error::Quality gate failed: at least one required job did not succeed. See the FAIL lines above."
