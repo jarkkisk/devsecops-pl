@@ -15,6 +15,8 @@ def health():
 
 @app.route("/admin")
 def admin():
+    if request.headers.get("X-API-Key") != "admin-secret":
+        abort(403)
     return {"secret": "admin data"}
 
 
