@@ -1,4 +1,4 @@
-from flask import Flask
+from flask import Flask, request, abort
 
 app = Flask(__name__)
 
@@ -11,6 +11,13 @@ def home():
 @app.route("/health")
 def health():
     return {"status": "ok"}
+
+
+@app.route("/admin")
+def admin():
+    if request.headers.get("X-API-Key") != "password12345":
+        abort(403)
+    return {"secret": "admin data"}
 
 
 if __name__ == "__main__":
