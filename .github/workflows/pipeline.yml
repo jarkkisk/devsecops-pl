@@ -59,7 +59,7 @@ jobs:
           # Gitleaks requires full history to scan all commits.
           fetch-depth: 0
 
-      - uses: gitleaks/gitleaks-action@v2
+      - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -121,8 +121,8 @@ jobs:
           set -euo pipefail
           # Retry startup, requiring HTTP success and the expected health response.
           for i in $(seq 1 10); do
-            if curl --fail --silent --show-error --max-time 2 http://127.0.0.1:8080/health \
-              | python3 -c 'import json, sys; sys.exit(0 if json.load(sys.stdin).get("status") == "ok" else 1)'; then
+            if curl --fail --silent --show-error --max-time 2 --output health.json http://127.0.0.1:8080/health \
+              && python3 -c 'import json, sys; sys.exit(0 if json.load(open("health.json")).get("status") == "ok" else 1)'; then
               exit 0
             fi
             sleep 2
@@ -202,16 +202,6 @@ jobs:
             exit 1
           fi
           echo "Quality gate passed: all required jobs succeeded."
-
-  # 5 Deployment gate / Runs only if the quality gate passed.
-  # Placeholder: the deployment steps currently live in the build job.
-  # Move them here when agreed with the Docker/deployment owner.
-  deploy:
-    needs: quality-gate
-    runs-on: ubuntu-latest
-    steps:
-      - name: Deploy placeholder
-        run: echo "Quality gate passed. Placeholder - the real deployment will be added later."
 
   # 5 Reporting / Save the Semgrep results as a SARIF report artifact.
   # Report only: this job never fails because of findings. The semgrep job does the blocking.
