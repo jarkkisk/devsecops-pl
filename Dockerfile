@@ -9,7 +9,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 # Install dependencies first so source changes can reuse this Docker layer.
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# Remove packaging tools that are not needed at runtime (reduces vulnerable packages in the image).
+RUN pip install --no-cache-dir -r requirements.txt \
+    && pip uninstall -y setuptools wheel
 
 # Copy the Flask application and run it without root privileges.
 COPY --chown=10001:10001 src/ ./src/

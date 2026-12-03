@@ -103,6 +103,8 @@ jobs:
           format: table
           # HIGH or CRITICAL findings prevent deployment verification.
           exit-code: '1'
+          # Same policy as trivy-fs: ignore vulnerabilities that have no fix available yet.
+          ignore-unfixed: true
           severity: HIGH,CRITICAL
           scanners: vuln,secret
 
