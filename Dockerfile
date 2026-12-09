@@ -6,10 +6,17 @@ LABEL authors="thorv"
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
+# Install Debian security updates that are newer than the base image.
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 # Install dependencies first so source changes can reuse this Docker layer.
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# Remove packaging tools that are not needed at runtime (reduces vulnerable packages in the image).
+RUN pip install --no-cache-dir -r requirements.txt \
+    && pip uninstall -y setuptools wheel
 
 # Copy the Flask application and run it without root privileges.
 COPY --chown=10001:10001 src/ ./src/

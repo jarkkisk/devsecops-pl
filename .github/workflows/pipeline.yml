@@ -59,7 +59,7 @@ jobs:
           # Gitleaks requires full history to scan all commits.
           fetch-depth: 0
 
-      - uses: gitleaks/gitleaks-action@v2
+      - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -103,6 +103,8 @@ jobs:
           format: table
           # HIGH or CRITICAL findings prevent deployment verification.
           exit-code: '1'
+          # Same policy as trivy-fs: ignore vulnerabilities that have no fix available yet.
+          ignore-unfixed: true
           severity: HIGH,CRITICAL
           scanners: vuln,secret
 
@@ -121,8 +123,8 @@ jobs:
           set -euo pipefail
           # Retry startup, requiring HTTP success and the expected health response.
           for i in $(seq 1 10); do
-            if curl --fail --silent --show-error --max-time 2 http://127.0.0.1:8080/health \
-              | python3 -c 'import json, sys; sys.exit(0 if json.load(sys.stdin).get("status") == "ok" else 1)'; then
+            if curl --fail --silent --show-error --max-time 2 --output health.json http://127.0.0.1:8080/health \
+              && python3 -c 'import json, sys; sys.exit(0 if json.load(open("health.json")).get("status") == "ok" else 1)'; then
               exit 0
             fi
             sleep 2
@@ -143,3 +145,109 @@ jobs:
           if docker container inspect devsecops-demo > /dev/null 2>&1; then
             docker rm -f devsecops-demo
           fi
+
+  # 5 Security gate / Combine the results of all test and scanning jobs into one pass/fail decision.
+  quality-gate:
+    needs: [unit-test, semgrep, gitleaks, trivy-fs, build]
+    # Run even if a needed job failed, so the gate can report what went wrong.
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check results of all required jobs
+        shell: bash
+        # Pass job results through environment variables instead of inserting them directly into the script.
+        env:
+          UNIT_TEST_RESULT: ${{ needs.unit-test.result }}
+          SEMGREP_RESULT: ${{ needs.semgrep.result }}
+          GITLEAKS_RESULT: ${{ needs.gitleaks.result }}
+          TRIVY_FS_RESULT: ${{ needs.trivy-fs.result }}
+          BUILD_RESULT: ${{ needs.build.result }}
+        run: |
+          failed=0
+          rows=""
+
+          # Print one line per job, collect a table row for the summary
+          # and remember if any job did not succeed.
+          check() {
+            if [ "$2" = "success" ]; then
+              echo "PASS  $1: $2"
+              rows+="| $1 | ✅ $2 |"$'\n'
+            else
+              echo "FAIL  $1: $2"
+              rows+="| $1 | ❌ $2 |"$'\n'
+              failed=1
+            fi
+          }
+
+          check unit-test "$UNIT_TEST_RESULT"
+          check semgrep "$SEMGREP_RESULT"
+          check gitleaks "$GITLEAKS_RESULT"
+          check trivy-fs "$TRIVY_FS_RESULT"
+          check build "$BUILD_RESULT"
+
+          # Write a results table to the Summary page of the workflow run.
+          if [ "$failed" -ne 0 ]; then
+            status="FAILED ❌"
+          else
+            status="PASSED ✅"
+          fi
+          {
+            echo "## Quality gate: $status"
+            echo ""
+            echo "| Job | Result |"
+            echo "|-----|--------|"
+            printf '%s' "$rows"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$failed" -ne 0 ]; then
+            echo "::error::Quality gate failed: at least one required job did not succeed. See the FAIL lines above."
+            exit 1
+          fi
+          echo "Quality gate passed: all required jobs succeeded."
+
+  # 5 Reporting / Save the Semgrep results as a SARIF report artifact.
+  # Report only: this job never fails because of findings. The semgrep job does the blocking.
+  semgrep-report:
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Run Semgrep and write SARIF report
+        # No --error flag, so findings are written to the report without failing the job.
+        run: semgrep scan --config auto --sarif --output semgrep.sarif
+
+      - name: Upload Semgrep report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: semgrep-report
+          path: semgrep.sarif
+          if-no-files-found: error
+
+  # 5 Reporting / Save the Trivy dependency scan results as a SARIF report artifact.
+  # Report only: this job never fails because of findings. The trivy-fs job does the blocking.
+  trivy-fs-report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Run Trivy and write SARIF report
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          format: 'sarif'
+          output: 'trivy-fs.sarif'
+          scanners: 'vuln'
+          # Report all findings without failing the job.
+          exit-code: '0'
+
+      - name: Upload Trivy report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trivy-fs-report
+          path: trivy-fs.sarif
+          if-no-files-found: error
